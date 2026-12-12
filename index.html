@@ -1,3 +1,4 @@
+<!-- AliDocs latest update -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -51,7 +52,7 @@ footer{background:#081936;color:#fff;padding:32px 0}.foot{display:flex;justify-c
 <header><div class="wrap nav">
 <a class="brand" href="#home"><img src="alidocs-logo.png" alt="AliDocs logo"><div><b id="brandName">AliDocs Master Academy</b><small>ORGANIZE. CONTROL. BUILD.</small></div></a>
 <button class="menu" id="mobileMenu" aria-label="Open menu">☰</button>
-<nav class="links" id="publicLinks"><a href="#courses">Courses</a><a href="#videos">Videos</a><a href="#resources">Resources</a><a href="#articles">Articles</a><a href="#about">About</a><button class="btn small" onclick="openStudentModal()">Student Registration</button><button class="btn dark small" onclick="showAdminLogin()">Admin Login</button></nav>
+<nav class="links" id="publicLinks"><a href="#courses">Courses</a><a href="#videos">Videos</a><a href="#resources">Resources</a><a href="#articles">Articles</a><a href="#about">About</a><button class="btn small" onclick="openStudentModal()">Student Registration</button></nav>
 </div></header>
 <main>
 <section class="hero" id="home"><div class="wrap hero-grid"><div><div class="eyebrow">Construction project document control</div><h1 id="heroTitle">Organize Documents.<br><span>Control Projects.</span><br>Build with Confidence.</h1><p class="lead" id="heroText">Practical learning for construction professionals who want to create, review, transmit, track, approve, distribute, revise and archive project documents with confidence.</p><div class="actions"><a class="btn" href="#courses">Explore Courses →</a><a class="btn light" href="https://www.youtube.com/@Ali79101" target="_blank" rel="noopener">▶ Visit YouTube</a></div></div>
@@ -137,8 +138,24 @@ async function saveSiteSetting(key,value){const {error}=await supabaseClient.fro
 function esc(s=''){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function safeUrl(s=''){try{let u=new URL(s);return ['http:','https:'].includes(u.protocol)?u.href:'#'}catch(e){return '#'}}
 function toast(msg){let t=document.getElementById('toast');t.textContent=msg;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),2600)}
-function showPublic(){document.getElementById('publicView').classList.remove('hidden');document.getElementById('loginView').classList.add('hidden');document.getElementById('adminView').classList.add('hidden');window.scrollTo(0,0)}
-function showAdminLogin(){document.getElementById('publicView').classList.add('hidden');document.getElementById('adminView').classList.add('hidden');document.getElementById('loginView').classList.remove('hidden')}
+function showPublic(){
+ document.getElementById('publicView').classList.remove('hidden');
+ document.getElementById('loginView').classList.add('hidden');
+ document.getElementById('adminView').classList.add('hidden');
+ if(window.location.hash==='#academy-admin') history.replaceState(null,'',window.location.pathname+window.location.search);
+ window.scrollTo(0,0);
+}
+function showAdminLogin(){
+ if(window.location.hash!=='#academy-admin'){showPublic();return}
+ document.getElementById('publicView').classList.add('hidden');
+ document.getElementById('adminView').classList.add('hidden');
+ document.getElementById('loginView').classList.remove('hidden');
+}
+function handleAdminRoute(){
+ if(window.location.hash==='#academy-admin') showAdminLogin();
+ else showPublic();
+}
+window.addEventListener('hashchange',handleAdminRoute);
 async function loginAdmin(){const e=document.getElementById('loginEmail').value.trim().toLowerCase(),p=document.getElementById('loginPassword').value;const btn=document.querySelector('#loginView .login-card button.btn');if(e!==ADMIN_EMAIL){toast('This email is not authorized for academy administration.');return}if(!p){toast('Enter your password.');return}btn.disabled=true;btn.textContent='Signing in…';try{const {data,error}=await supabaseClient.auth.signInWithPassword({email:e,password:p});if(error)throw error;if((data.user?.email||'').toLowerCase()!==ADMIN_EMAIL){await supabaseClient.auth.signOut();throw new Error('This account is not authorized.')}document.getElementById('loginView').classList.add('hidden');document.getElementById('adminView').classList.remove('hidden');await renderAdmin()}catch(err){console.error('Admin sign-in failed:',err);toast(err.message==='Invalid login credentials'?'Incorrect email or password.':'Sign-in failed. Please check your details and try again.')}finally{btn.disabled=false;btn.textContent='Sign in to dashboard'}}
 async function logoutAdmin(){await supabaseClient.auth.signOut();remoteStudents=[];showPublic()}
 function switchTab(tab,el){currentTab=tab;document.querySelectorAll('.side-btn').forEach(b=>b.classList.toggle('active',b.dataset.tab===tab));renderAdmin()}
@@ -411,6 +428,20 @@ document.getElementById('paymentModal').addEventListener('click',e=>{if(e.target
 document.getElementById('previewContent').addEventListener('contextmenu',e=>e.preventDefault());
 document.getElementById('previewModal').addEventListener('click',e=>{if(e.target.id==='previewModal')closeResourcePreview()});
 renderPublic();
-(async()=>{try{await loadRemoteContent()}catch(e){console.error('Online content load failed:',e);toast('Website content could not be loaded. Please try again later.')}const {data:{session}}=await supabaseClient.auth.getSession();if(session&&(session.user?.email||'').toLowerCase()===ADMIN_EMAIL){document.getElementById('publicView').classList.add('hidden');document.getElementById('loginView').classList.add('hidden');document.getElementById('adminView').classList.remove('hidden');await renderAdmin()}})();
+(async()=>{
+ try{await loadRemoteContent()}
+ catch(e){console.error('Online content load failed:',e);toast('Website content could not be loaded. Please try again later.')}
+ const {data:{session}}=await supabaseClient.auth.getSession();
+ if(session&&(session.user?.email||'').toLowerCase()===ADMIN_EMAIL){
+  document.getElementById('publicView').classList.add('hidden');
+  document.getElementById('loginView').classList.add('hidden');
+  document.getElementById('adminView').classList.remove('hidden');
+  await renderAdmin();
+ }else if(window.location.hash==='#academy-admin'){
+  showAdminLogin();
+ }else{
+  showPublic();
+ }
+})();
 </script>
 </body></html>
