@@ -1,4 +1,3 @@
-<!-- AliDocs latest update -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -185,17 +184,26 @@ async function saveEditor(){
    const f=document.getElementById('f_file').files[0];
    const targetBucket=obj.access_type==='paid'?'academy-paid-content':'academy-resources';
    if(obj.access_type==='paid'&&!f&&!obj.storage_path&&!obj.dataUrl){toast('Upload the paid template file before publishing it.');return}
+   const removeOldPreview=async()=>{if(obj.preview_storage_path){await supabaseClient.storage.from('academy-resources').remove([obj.preview_storage_path]);obj.preview_storage_path='';}};
    if(f){
     if(f.size>20*1024*1024){toast('File is too large. Maximum 20 MB.');return}
     const safeName=f.name.replace(/[^a-zA-Z0-9._-]/g,'_');const path=`${Date.now()}-${safeName}`;
     const {error:uploadError}=await supabaseClient.storage.from(targetBucket).upload(path,f,{upsert:false,contentType:f.type||'application/octet-stream'});if(uploadError)throw uploadError;
     const oldBucket=obj.storage_bucket||'academy-resources';
     if(obj.storage_path)await supabaseClient.storage.from(oldBucket).remove([obj.storage_path]);
+    await removeOldPreview();
     obj.storage_path=path;obj.storage_bucket=targetBucket;obj.fileName=f.name;obj.dataUrl='';
+    if(obj.access_type==='paid'){
+     const previewPath=`preview-${path}`;
+     const {error:previewError}=await supabaseClient.storage.from('academy-resources').upload(previewPath,f,{upsert:false,contentType:f.type||'application/octet-stream'});
+     if(previewError)throw previewError;
+     obj.preview_storage_path=previewPath;
+    }
    }else if(obj.access_type==='paid'&&obj.dataUrl&&!obj.storage_path){
     const response=await fetch(obj.dataUrl);const blob=await response.blob();const newPath=`${Date.now()}-${String(obj.fileName||'resource').replace(/[^a-zA-Z0-9._-]/g,'_')}`;
     const {error:moveError}=await supabaseClient.storage.from(targetBucket).upload(newPath,blob,{upsert:false,contentType:blob.type||'application/octet-stream'});if(moveError)throw moveError;
     obj.storage_path=newPath;obj.storage_bucket=targetBucket;obj.dataUrl='';
+    const {error:previewError}=await supabaseClient.storage.from('academy-resources').upload(`preview-${newPath}`,blob,{upsert:false,contentType:blob.type||'application/octet-stream'});if(previewError)throw previewError;obj.preview_storage_path=`preview-${newPath}`;
    }else if(obj.storage_path&&(obj.storage_bucket||'academy-resources')!==targetBucket){
     const oldBucket=obj.storage_bucket||'academy-resources';
     if(oldBucket==='academy-resources'&&targetBucket==='academy-paid-content'){
@@ -203,16 +211,25 @@ async function saveEditor(){
      const response=await fetch(publicUrl);if(!response.ok)throw new Error('Could not move the existing file into private storage. Please upload the file again.');
      const blob=await response.blob();const newPath=`${Date.now()}-${String(obj.fileName||'resource').replace(/[^a-zA-Z0-9._-]/g,'_')}`;
      const {error:moveError}=await supabaseClient.storage.from(targetBucket).upload(newPath,blob,{upsert:false,contentType:blob.type||'application/octet-stream'});if(moveError)throw moveError;
-     await supabaseClient.storage.from(oldBucket).remove([obj.storage_path]);obj.storage_path=newPath;obj.storage_bucket=targetBucket;
+     obj.preview_storage_path=obj.storage_path;
+     obj.storage_path=newPath;obj.storage_bucket=targetBucket;
     }else{throw new Error('Changing a paid file to free requires uploading the file again.')}
    }
+   if(obj.access_type==='paid'&&!obj.preview_storage_path&&obj.storage_path){
+    const {data:signed,error:signedError}=await supabaseClient.storage.from('academy-paid-content').createSignedUrl(obj.storage_path,300);if(signedError)throw signedError;
+    const response=await fetch(signed.signedUrl);if(!response.ok)throw new Error('Could not prepare the public preview copy. Upload the file again and retry.');
+    const blob=await response.blob();const previewPath=`preview-${obj.storage_path}`;
+    const {error:previewError}=await supabaseClient.storage.from('academy-resources').upload(previewPath,blob,{upsert:true,contentType:blob.type||'application/octet-stream'});if(previewError)throw previewError;
+    obj.preview_storage_path=previewPath;
+   }
+   if(obj.access_type==='free'&&obj.preview_storage_path){await removeOldPreview();}
   }
   await saveContentItem(editorType,obj);closeEditor();await renderAdmin();toast('Saved online successfully.');
  }catch(e){console.error(e);toast('Could not save online: '+(e.message||'Check Supabase setup.'))}
 }
 function fileToDataURL(f){return new Promise((resolve,reject)=>{let r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=reject;r.readAsDataURL(f)})}
 function editItem(type,id){openEditor(type,id)}
-async function deleteItem(type,id){if(!confirm('Delete this item from the online academy?'))return;try{const item=db[type].find(x=>String(x.id)===String(id));await deleteContentItem(type,id);if(item?.storage_path)await supabaseClient.storage.from(item.storage_bucket||'academy-resources').remove([item.storage_path]);await renderAdmin();toast('Deleted online.')}catch(e){console.error(e);toast('Delete failed: '+e.message)}}
+async function deleteItem(type,id){if(!confirm('Delete this item from the online academy?'))return;try{const item=db[type].find(x=>String(x.id)===String(id));await deleteContentItem(type,id);if(item?.storage_path)await supabaseClient.storage.from(item.storage_bucket||'academy-resources').remove([item.storage_path]);if(item?.preview_storage_path)await supabaseClient.storage.from('academy-resources').remove([item.preview_storage_path]);await renderAdmin();toast('Deleted online.')}catch(e){console.error(e);toast('Delete failed: '+e.message)}}
 async function saveHomepage(){const value={title:document.getElementById('hpTitle').value,text:document.getElementById('hpText').value,aboutTitle:document.getElementById('aboutTitle').value,aboutText:document.getElementById('aboutText').value};try{await saveSiteSetting('homepage',value);await renderAdmin();toast('Homepage saved online.')}catch(e){toast('Could not save homepage: '+e.message)}}
 async function saveSettings(){const value={...db.settings,channel:safeUrl(document.getElementById('channelUrl').value),academy:document.getElementById('academyName').value,bankDetails:document.getElementById('bankDetails').value,stcPayDetails:document.getElementById('stcPayDetails').value};try{await saveSiteSetting('settings',value);await renderAdmin();toast('Settings saved online.')}catch(e){toast('Could not save settings: '+e.message)}}
 function openStudentModal(){document.getElementById('studentModal').classList.add('show')}
@@ -359,15 +376,12 @@ async function previewResource(id){
  target.innerHTML='<p>Preparing secure preview…</p>';
  try{
   let url='';
-  if(item.storage_path){
-   const bucket=item.storage_bucket||(item.access_type==='paid'?'academy-paid-content':'academy-resources');
-   if(item.access_type==='paid'){
-    const {data,error}=await supabaseClient.storage.from(bucket).createSignedUrl(item.storage_path,5*60);
-    if(error)throw error;
-    url=data.signedUrl;
-   }else{
-    url=supabaseClient.storage.from(bucket).getPublicUrl(item.storage_path).data.publicUrl;
-   }
+  if(item.access_type==='paid'){
+   if(!item.preview_storage_path){target.innerHTML='<div class="notice">A public preview copy has not been created for this paid resource yet. Please ask the academy administrator to edit the resource and save it again, or upload the file again.</div>';return}
+   url=supabaseClient.storage.from('academy-resources').getPublicUrl(item.preview_storage_path).data.publicUrl;
+  }else if(item.storage_path){
+   const bucket=item.storage_bucket||'academy-resources';
+   url=supabaseClient.storage.from(bucket).getPublicUrl(item.storage_path).data.publicUrl;
   }else if(item.dataUrl){url=item.dataUrl}
   else if(item.url){url=safeUrl(item.url)}
   if(!url||url==='#'){target.innerHTML='<p>This resource does not have a previewable file attached yet.</p>';return}
